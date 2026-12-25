@@ -8,7 +8,12 @@ from aiohttp.client_exceptions import ClientError
 import probatio
 from pyControl4.account import C4Account
 from pyControl4.director import C4Director
-from pyControl4.error_handling import BadCredentials, NotFound, Unauthorized
+from pyControl4.error_handling import (
+    BadCredentials,
+    C4CorruptResponse,
+    NotFound,
+    Unauthorized,
+)
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
@@ -67,6 +72,11 @@ class Control4ConfigFlow(ConfigFlow, domain=DOMAIN):
         except NotFound:
             errors["base"] = "controller_not_found"
             return errors, data, description_placeholders
+        except C4CorruptResponse:
+            # The message holds the whole response body, so leave it out of the log
+            _LOGGER.error("Could not parse the response from the Control4 account API")
+            errors["base"] = "unknown"
+            return errors, data, description_placeholders
         except Exception:
             _LOGGER.exception(
                 "Unexpected exception during Control4 account authentication"
@@ -84,7 +94,7 @@ class Control4ConfigFlow(ConfigFlow, domain=DOMAIN):
         except Unauthorized:
             errors["base"] = "director_auth_failed"
             return errors, data, description_placeholders
-        except ClientError, TimeoutError:
+        except ClientError, TimeoutError, C4CorruptResponse:
             errors["base"] = "cannot_connect"
             description_placeholders["host"] = host
             return errors, data, description_placeholders

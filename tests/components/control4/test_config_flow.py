@@ -3,7 +3,12 @@
 from unittest.mock import AsyncMock
 
 from aiohttp.client_exceptions import ClientError
-from pyControl4.error_handling import BadCredentials, NotFound, Unauthorized
+from pyControl4.error_handling import (
+    BadCredentials,
+    C4CorruptResponse,
+    NotFound,
+    Unauthorized,
+)
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -15,6 +20,8 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from . import setup_integration
 from .conftest import MOCK_HOST, MOCK_PASSWORD, MOCK_USERNAME
+
+BODY = "<html>secret-body</html>"
 
 
 async def test_full_flow(
@@ -59,6 +66,7 @@ async def test_full_flow(
         (BadCredentials("Invalid username or password"), "invalid_auth"),
         (Unauthorized("Permission denied"), "invalid_auth"),
         (NotFound("something"), "controller_not_found"),
+        (C4CorruptResponse(f"Could not parse JSON response: {BODY}"), "unknown"),
         (Exception("Some other exception"), "unknown"),
     ],
 )
@@ -67,6 +75,7 @@ async def test_user_flow_errors(
     hass: HomeAssistant,
     mock_c4_account: AsyncMock,
     mock_c4_director: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
     exception: Exception,
     error: str,
 ) -> None:
@@ -88,6 +97,7 @@ async def test_user_flow_errors(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
+    assert BODY not in caplog.text
 
     mock_c4_account.get_account_bearer_token.side_effect = None
 
@@ -109,6 +119,7 @@ async def test_user_flow_errors(
         (Unauthorized("Permission denied"), "director_auth_failed"),
         (ClientError, "cannot_connect"),
         (TimeoutError, "cannot_connect"),
+        (C4CorruptResponse(f"Could not parse JSON response: {BODY}"), "cannot_connect"),
         (Exception("Some other exception"), "unknown"),
     ],
 )
@@ -117,6 +128,7 @@ async def test_user_flow_director_errors(
     hass: HomeAssistant,
     mock_c4_account: AsyncMock,
     mock_c4_director: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
     exception: Exception,
     error: str,
 ) -> None:
@@ -138,6 +150,7 @@ async def test_user_flow_director_errors(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
+    assert BODY not in caplog.text
 
     mock_c4_director.get_all_item_info.side_effect = None
 

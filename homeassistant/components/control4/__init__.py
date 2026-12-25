@@ -7,7 +7,7 @@ from typing import Any
 from aiohttp import client_exceptions
 from pyControl4.account import C4Account
 from pyControl4.director import C4Director
-from pyControl4.error_handling import BadCredentials
+from pyControl4.error_handling import BadCredentials, C4CorruptResponse
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -34,6 +34,10 @@ from .const import (
 from .coordinator import Control4DataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+# C4CorruptResponse messages hold the whole response body, so these replace them
+ACCOUNT_PARSE_ERROR = "Could not parse the response from the Control4 account API"
+DIRECTOR_PARSE_ERROR = "Could not parse the response from the Control4 controller"
 
 PLATFORMS = [
     Platform.CLIMATE,
@@ -79,6 +83,8 @@ async def call_c4_api_retry(func, *func_args):
                 exception,
             )
             exc = exception
+        except C4CorruptResponse:
+            raise ConfigEntryNotReady(ACCOUNT_PARSE_ERROR) from None
 
     raise ConfigEntryNotReady(
         "Failed to connect to Control4 account API after"
@@ -98,6 +104,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Control4ConfigEntry) -> 
         raise ConfigEntryNotReady(
             f"Error connecting to Control4 account API to get bearer token: {exception}"
         ) from exception
+    except C4CorruptResponse:
+        raise ConfigEntryNotReady(ACCOUNT_PARSE_ERROR) from None
     except BadCredentials as exception:
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN,
@@ -141,6 +149,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Control4ConfigEntry) -> 
         raise ConfigEntryNotReady(
             f"Timeout connecting to Control4 controller at {config[CONF_HOST]}"
         ) from err
+    except C4CorruptResponse:
+        raise ConfigEntryNotReady(DIRECTOR_PARSE_ERROR) from None
 
     # Check if OS version is 3 or higher to get UI configuration
     ui_configuration: dict[str, Any] | None = None
@@ -152,6 +162,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: Control4ConfigEntry) -> 
                 "Timeout getting UI configuration from"
                 f" Control4 controller at {config[CONF_HOST]}"
             ) from err
+        except C4CorruptResponse:
+            raise ConfigEntryNotReady(DIRECTOR_PARSE_ERROR) from None
 
     climate_coordinator = Control4DataUpdateCoordinator(
         hass, entry, "climate", CLIMATE_VARIABLES
